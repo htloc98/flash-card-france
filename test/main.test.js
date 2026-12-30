@@ -13,7 +13,12 @@ Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, co
 const { render, screen, fireEvent, cleanup, waitFor, act } = await import('@testing-library/react')
 const { default: FlashcardApp } = await import('../src/components/FlashcardApp.jsx')
 
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  delete navigator.wakeLock
+  delete document.hidden
+})
 
 const original = { id: 'word-1', word: 'Bonjour', pronunciation: '/bɔ̃.ʒuʁ/', part_of_speech: 'Thán từ', meaning: 'xin chào', example: 'Bonjour !', read_text: '', language: 'fr-FR', categories: ['Greeting'] }
 
@@ -122,6 +127,97 @@ test('auto review flips on schedule, stops at the last card, and pauses for manu
   fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
   fireEvent.click(screen.getByRole('button', { name: 'Lật thẻ' }))
   assert.equal(screen.getByRole('button', { name: 'Tự động' }).getAttribute('aria-pressed'), 'false')
+})
+
+test('auto review requests a screen wake lock and releases it on pause or when the tab is hidden', async () => {
+  let requests = 0
+  let releases = 0
+  const lock = new window.EventTarget()
+  lock.release = async () => { releases += 1; lock.dispatchEvent(new window.Event('release')) }
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+    request: async (type) => { assert.equal(type, 'screen'); requests += 1; return lock },
+  } })
+  fixture()
+  await screen.findByText('Bonjour')
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await waitFor(() => assert.equal(requests, 1))
+  fireEvent.click(screen.getByRole('button', { name: 'Dừng' }))
+  await waitFor(() => assert.equal(releases, 1))
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await waitFor(() => assert.equal(requests, 2))
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+  fireEvent(document, new window.Event('visibilitychange'))
+  await waitFor(() => assert.equal(releases, 2))
+  assert.equal(screen.getByRole('button', { name: 'Tự động' }).getAttribute('aria-pressed'), 'false')
+})
+
+test('releases a wake lock that arrives after automatic review has stopped', async () => {
+  let resolveLock
+  let releases = 0
+  const pending = new Promise((resolve) => { resolveLock = resolve })
+  const lock = new window.EventTarget()
+  lock.release = async () => { releases += 1 }
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => pending } })
+  fixture()
+  await screen.findByText('Bonjour')
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Dừng' }))
+  await act(async () => resolveLock(lock))
+  assert.equal(releases, 1)
+})
+
+test('warns when the wake lock is unavailable or rejected without stopping auto review', async () => {
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+    request: async () => { throw new Error('Permission denied') },
+  } })
+  fixture()
+  await screen.findByText('Bonjour')
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await screen.findByText(/không thể giữ màn hình sáng/i)
+  assert.equal(screen.getByRole('button', { name: 'Dừng' }).getAttribute('aria-pressed'), 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Dừng' }))
+  delete navigator.wakeLock
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await screen.findByText(/không hỗ trợ giữ màn hình sáng/i)
+  assert.equal(screen.getByRole('button', { name: 'Dừng' }).getAttribute('aria-pressed'), 'true')
+  fireEvent.click(screen.getByRole('button', { name: 'Dừng' }))
+  const lock = new window.EventTarget()
+  lock.release = async () => {}
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => lock } })
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await act(async () => {})
+  assert.equal(Boolean(screen.queryByText(/không hỗ trợ giữ màn hình sáng/i)), false)
+})
+
+test('auto review releases the wake lock when the last card finishes', async (context) => {
+  let releases = 0
+  const lock = new window.EventTarget()
+  lock.release = async () => { releases += 1 }
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => lock } })
+  fixture()
+  await screen.findByText('Bonjour')
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tự động' })))
+  await act(async () => { context.mock.timers.tick(4000) })
+  await act(async () => { context.mock.timers.tick(4000) })
+  assert.equal(releases, 1)
+  assert.equal(screen.getByRole('button', { name: 'Tự động' }).getAttribute('aria-pressed'), 'false')
+})
+
+test('warns if the system releases the wake lock during auto review', async () => {
+  let requested = false
+  const lock = new window.EventTarget()
+  lock.release = async () => {}
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+    request: async () => { requested = true; return lock },
+  } })
+  fixture()
+  await screen.findByText('Bonjour')
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  await waitFor(() => assert.equal(requested, true))
+  await act(async () => lock.dispatchEvent(new window.Event('release')))
+  await screen.findByText(/không thể giữ màn hình sáng/i)
+  assert.equal(screen.getByRole('button', { name: 'Dừng' }).getAttribute('aria-pressed'), 'true')
 })
 
 test('review settings persist to cloud and are reused when reopening settings', async () => {

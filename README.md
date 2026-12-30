@@ -160,7 +160,7 @@ Không dùng GitHub Pages: app cần server để chạy OAuth và API. Workflow
 - Chi tiết từ cho sửa nghĩa, ví dụ, nhóm; xóa cần xác nhận. Nút tải xuống ở thư viện xuất CSV để sao lưu.
 - CSV xuất thêm dấu nháy đơn vào ô có dạng công thức để spreadsheet không thực thi. Database không đổi; khi nhập lại những ô này, dấu nháy bảo vệ được giữ nguyên.
 - API tải tối đa 100 từ mỗi trang và giảm số từ khi dữ liệu lớn để giới hạn kích thước response D1/Vercel. Có thể ôn các từ đã tải trong khi phần còn lại tiếp tục tải nền; nhập, xuất và xem thư viện chỉ mở khi tải hoàn tất. Nếu tải lỗi, app báo lỗi và cho phép thử lại.
-- Lật thẻ và ôn tự động chạy trong trình duyệt, không gọi D1 mỗi lần lật. Ôn tự động dừng khi đổi thao tác hoặc ẩn tab. Giọng đọc phụ thuộc thiết bị; lựa chọn giọng vẫn lưu local.
+- Lật thẻ và ôn tự động chạy trong trình duyệt, không gọi D1 mỗi lần lật. Khi ôn tự động, app yêu cầu giữ màn hình sáng và giải phóng khi dừng; nếu trình duyệt hoặc thiết bị không hỗ trợ, app thông báo và vẫn tiếp tục ôn. Ôn tự động dừng khi đổi thao tác hoặc ẩn tab. Giọng đọc phụ thuộc thiết bị; lựa chọn giọng vẫn lưu local.
 - Đồng bộ là tải khi mở trang và lưu khi thao tác, không phải realtime giữa các tab. Mở lại/tải lại trang trên thiết bị khác để nhận dữ liệu mới; chỉnh sửa đồng thời cùng từ áp dụng lần lưu cuối.
 
 ## Kiểm thử

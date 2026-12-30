@@ -87,6 +87,7 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
   const [running, setRunning] = useState(false)
   const [modal, setModal] = useState(null)
   const [notice, setNotice] = useState('')
+  const [wakeLockNotice, setWakeLockNotice] = useState('')
   const [voices, setVoices] = useState([])
   const [deviceVoice, setDeviceVoice] = useState('')
   const word = words[Math.min(index, Math.max(0, words.length - 1))]
@@ -155,6 +156,49 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
     return () => clearTimeout(timer)
   }, [running, flipped, index, words, settings, deviceVoice, voices])
 
+  useEffect(() => {
+    if (!running) {
+      setWakeLockNotice('')
+      return
+    }
+    if (!navigator.wakeLock?.request) {
+      setWakeLockNotice('Trình duyệt không hỗ trợ giữ màn hình sáng. Ôn tập tự động vẫn tiếp tục.')
+      return
+    }
+
+    let active = true
+    let lock
+    const warn = () => {
+      if (active) setWakeLockNotice('Không thể giữ màn hình sáng. Ôn tập tự động vẫn tiếp tục.')
+    }
+    const release = (sentinel) => {
+      sentinel.release().catch(() => console.warn('Không thể giải phóng quyền giữ màn hình sáng.'))
+    }
+    async function acquire() {
+      try {
+        const sentinel = await navigator.wakeLock.request('screen')
+        if (!active) {
+          release(sentinel)
+          return
+        }
+        lock = sentinel
+        lock.addEventListener('release', warn)
+        if (lock.released) warn()
+      } catch {
+        if (active) warn()
+        else console.warn('Không thể yêu cầu giữ màn hình sáng.')
+      }
+    }
+    acquire()
+    return () => {
+      active = false
+      if (lock) {
+        lock.removeEventListener('release', warn)
+        release(lock)
+      }
+    }
+  }, [running])
+
   function pause() { setRunning(false); window.speechSynthesis?.cancel() }
   function open(value) { pause(); setModal(value); setNotice('') }
   async function save(entry, update = false) {
@@ -200,6 +244,6 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
     {modal === 'import' && <ImportDialog words={words} onSave={save} onClose={() => setModal(null)} />}
     {modal === 'settings' && <SettingsDialog settings={settings} voices={voices} deviceVoice={deviceVoice} onVoice={(value) => { setDeviceVoice(value); try { localStorage.setItem('mot-device-voice', value) } catch { setNotice('Không thể lưu giọng đọc trên thiết bị.') } }} onSave={async (value) => { const saved = await request('/settings', 'PUT', value); setSettings(saved) }} onClose={() => setModal(null)} />}
     {selected && <Detail key={selected.id} word={selected} onSave={save} onDelete={remove} speak={speak} onClose={() => setModal(null)} />}
-    {notice && <div className="toast" role="status">{notice}<button className="text-button toast-close" onClick={() => setNotice('')}>Đóng</button></div>}
+    {(notice || wakeLockNotice) && <div className="toast" role="status">{notice && <span>{notice} </span>}{wakeLockNotice && <span>{wakeLockNotice}</span>}<button className="text-button toast-close" onClick={() => { setNotice(''); setWakeLockNotice('') }}>Đóng</button></div>}
   </div>
 }
