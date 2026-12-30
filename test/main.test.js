@@ -17,14 +17,14 @@ afterEach(() => { cleanup(); localStorage.clear() })
 
 const original = { id: 'word-1', word: 'Bonjour', pronunciation: '/bɔ̃.ʒuʁ/', part_of_speech: 'Thán từ', meaning: 'xin chào', example: 'Bonjour !', read_text: '', language: 'fr-FR', categories: ['Greeting'] }
 
-function fixture({ failLoad = false, failSave = false, paginated = false } = {}) {
+function fixture({ failLoad = false, failSave = false, paginated = false, nextPage } = {}) {
   const words = [structuredClone(original)]
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, ...options })
     const body = options.body ? JSON.parse(options.body) : null
     if (url === '/api/data') return failLoad ? Response.json({ error: 'Cloud unavailable' }, { status: 503 }) : Response.json({ words, settings: { frontDelay: 4, backDelay: 4, autoSpeak: false }, nextCursor: paginated ? 1 : null })
-    if (url === '/api/data?after=1') return Response.json({ words: [{ ...original, id: 'word-2', word: 'Salut' }], nextCursor: null })
+    if (url === '/api/data?after=1') return nextPage ? nextPage() : Response.json({ words: [{ ...original, id: 'word-2', word: 'Salut' }], nextCursor: null })
     if (failSave) return Response.json({ error: 'Save failed' }, { status: 503 })
     if (options.method === 'POST') { const saved = { ...body, id: body.id || 'new-word' }; words.push(saved); return Response.json(saved, { status: 201 }) }
     if (options.method === 'DELETE') { words.splice(words.findIndex((word) => url.endsWith(word.id)), 1); return Response.json({ deleted: true }) }
@@ -63,12 +63,51 @@ test('loads cloud words and flips locally without another API request', async ()
   assert.equal(calls.length, 1)
 })
 
-test('loads every cloud page before enabling study navigation', async () => {
+test('loads every cloud page in order for study navigation', async () => {
   const cloud = fixture({ paginated: true })
   await screen.findByText('Bonjour')
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Sau' }).disabled, false))
   fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
   await screen.findByText('Salut')
   assert.equal(cloud.calls.length, 2)
+})
+
+test('allows studying loaded cards while keeping full-library actions disabled until loading finishes', async () => {
+  let resolvePage
+  const pendingPage = new Promise((resolve) => { resolvePage = resolve })
+  fixture({ paginated: true, nextPage: () => pendingPage })
+  try {
+    await screen.findByText('Bonjour')
+    assert.match(screen.getByRole('status').textContent, /đang tải/i)
+    assert.equal(screen.getByRole('button', { name: 'Từ vựng' }).disabled, true)
+    assert.equal(screen.getByRole('button', { name: 'Nhập tệp' }).disabled, true)
+    fireEvent.click(screen.getByRole('button', { name: 'Lật thẻ' }))
+    assert.ok(screen.getByText('xin chào'))
+    assert.equal(screen.getByRole('button', { name: 'Xem chi tiết' }).disabled, true)
+    await act(async () => resolvePage(Response.json({ words: [{ ...original, id: 'word-2', word: 'Salut' }], nextCursor: null })))
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Từ vựng' }).disabled, false))
+    assert.equal(screen.getByRole('button', { name: 'Nhập tệp' }).disabled, false)
+    assert.equal(screen.getByRole('button', { name: 'Xem chi tiết' }).disabled, false)
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
+    assert.ok(screen.getByText('Salut'))
+  } finally {
+    resolvePage(Response.json({ words: [], nextCursor: null }))
+  }
+})
+
+test('a later page failure reports the error and permits a complete retry', async () => {
+  let fail = true
+  fixture({ paginated: true, nextPage: () => fail
+    ? Response.json({ error: 'Page unavailable' }, { status: 503 })
+    : Response.json({ words: [{ ...original, id: 'word-2', word: 'Salut' }], nextCursor: null }) })
+  await screen.findByText('Page unavailable')
+  assert.equal(screen.getByRole('button', { name: 'Nhập tệp' }).disabled, true)
+  fail = false
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+  await screen.findByText('Bonjour')
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Nhập tệp' }).disabled, false))
+  fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
+  assert.ok(screen.getByText('Salut'))
 })
 
 test('auto review flips on schedule, stops at the last card, and pauses for manual actions', async (context) => {

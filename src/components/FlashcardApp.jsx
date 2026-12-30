@@ -97,22 +97,31 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
     const controller = new AbortController()
     setLoading(true)
     setLoadError('')
+    setWords([])
+    setIndex(0)
+    setFlipped(false)
+    setRunning(false)
+    setView('study')
     async function loadPages() {
       const first = await request('', 'GET', undefined, controller.signal)
       const allWords = [...first.words]
+      if (controller.signal.aborted) return
+      setWords([...allWords])
+      setSettings(first.settings)
       let cursor = first.nextCursor
       while (cursor != null) {
         const page = await request(`?after=${cursor}`, 'GET', undefined, controller.signal)
-        allWords.push(...page.words)
+        if (controller.signal.aborted) return
         if (page.nextCursor != null && page.nextCursor <= cursor) throw new Error('Invalid cloud pagination')
+        allWords.push(...page.words)
+        setWords([...allWords])
         cursor = page.nextCursor
       }
-      return { words: allWords, settings: first.settings }
     }
-    loadPages().then((data) => {
+    loadPages().then(() => {
       if (controller.signal.aborted) return
-      setWords(data.words); setSettings(data.settings); setIndex(0); setFlipped(false); setLoading(false)
-    }).catch((failure) => { if (!controller.signal.aborted) { setLoadError(failure.message); setLoading(false) } })
+      setLoading(false)
+    }).catch((failure) => { if (!controller.signal.aborted) { setRunning(false); setLoadError(failure.message); setLoading(false) } })
     return () => controller.abort()
   }, [user?.id, reload])
 
@@ -169,16 +178,17 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
   const selected = words.find((item) => item.id === modal)
   return <div className="app-shell">
     <header className="topbar"><a className="brand" href="/" aria-label="mot."><span className="brand-mark">m.</span><span>mot<span className="brand-dot">.</span></span></a>
-      {user && <><nav className="main-nav" aria-label="Điều hướng">{[['study', 'Ôn tập'], ['library', 'Từ vựng']].map(([key, title]) => <button key={key} className={view === key ? 'active' : ''} onClick={() => { pause(); setView(key) }}>{title}</button>)}</nav><div className="top-actions"><span className="account-email">{user.email}</span><button className="icon-button" aria-label="Nhập tệp" title="Nhập tệp" disabled={loading || Boolean(loadError)} onClick={() => open('import')}><Upload size={17} /></button><button className="icon-button" aria-label="Cài đặt" title="Cài đặt" disabled={loading || Boolean(loadError)} onClick={() => open('settings')}><Settings size={17} /></button><button className="icon-button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { pause(); signOut({ callbackUrl: '/' }) }}><LogOut size={17} /></button></div></>}
+      {user && <><nav className="main-nav" aria-label="Điều hướng">{[['study', 'Ôn tập'], ['library', 'Từ vựng']].map(([key, title]) => <button key={key} className={view === key ? 'active' : ''} disabled={key === 'library' && (loading || Boolean(loadError))} onClick={() => { pause(); setView(key) }}>{title}</button>)}</nav><div className="top-actions"><span className="account-email">{user.email}</span><button className="icon-button" aria-label="Nhập tệp" title="Nhập tệp" disabled={loading || Boolean(loadError)} onClick={() => open('import')}><Upload size={17} /></button><button className="icon-button" aria-label="Cài đặt" title="Cài đặt" disabled={loading || Boolean(loadError)} onClick={() => open('settings')}><Settings size={17} /></button><button className="icon-button" aria-label="Đăng xuất" title="Đăng xuất" onClick={() => { pause(); signOut({ callbackUrl: '/' }) }}><LogOut size={17} /></button></div></>}
     </header>
     <main>
       {!user ? <section className="empty-state sign-in-view"><BookOpen size={42} strokeWidth={1.3} /><h1>mot.</h1><p>Votre carnet de français</p><button className="button button-primary" disabled={!ready} onClick={() => signIn('google', { callbackUrl: '/' })}><LogIn size={17} /> Đăng nhập Google</button>{!ready && <p role="alert" className="detail-error">Chưa cấu hình kết nối Google và Cloudflare D1.</p>}{authError && <p role="alert" className="detail-error">{authError === 'AccessDenied' ? 'Tài khoản này chưa được cấp quyền truy cập.' : 'Không thể đăng nhập. Kiểm tra cấu hình và thử lại.'}</p>}</section>
-        : loading ? <section className="empty-state" role="status">Đang tải từ vựng...</section>
-          : loadError ? <section className="empty-state"><p role="alert">{loadError}</p><button className="button button-secondary" onClick={() => setReload(reload + 1)}><RotateCw size={16} /> Thử lại</button></section>
+        : loadError ? <section className="empty-state"><p role="alert">{loadError}</p><button className="button button-secondary" onClick={() => setReload(reload + 1)}><RotateCw size={16} /> Thử lại</button></section>
+          : loading && !words.length ? <section className="empty-state" role="status">Đang tải từ vựng...</section>
             : !words.length ? <section className="empty-state"><BookOpen size={40} /><h2>Chưa có từ vựng</h2><button className="button button-primary" onClick={() => open('import')}>Nhập từ vựng</button></section>
               : view === 'study' ? <section className="study-view"><div className="study-title"><div><p className="eyebrow">GÓC ÔN TẬP</p><h1>Học một chút,<br /><span>nhớ thật lâu.</span></h1></div><span className="count-pill">{Math.min(index + 1, words.length)} / {words.length} thẻ</span></div>
+                {loading && <p className="loading-progress" role="status">Đang tải thêm từ vựng... Đã tải {words.length} từ.</p>}
                 <button className={`flash-card ${flipped ? 'is-flipped' : ''}`} aria-label={flipped ? 'Lật về mặt trước' : 'Lật thẻ'} onClick={() => { pause(); setFlipped(!flipped); if (!flipped && settings.autoSpeak) speak(word) }}>{flipped ? <span className="card-back"><WordFields word={word} /></span> : <span className="card-word">{word.word}</span>}</button>
-                {flipped && <div className="study-aux"><button className="text-button" onClick={() => speak(word)}><Volume2 size={16} /> Nghe phát âm</button><button className="text-button" onClick={() => open(word.id)}>Xem chi tiết</button></div>}
+                {flipped && <div className="study-aux"><button className="text-button" onClick={() => speak(word)}><Volume2 size={16} /> Nghe phát âm</button><button className="text-button" disabled={loading} onClick={() => open(word.id)}>Xem chi tiết</button></div>}
                 <div className="study-dock"><div className="dock-inner"><button className="button button-secondary nav-button" aria-label="Trước" disabled={!index} onClick={() => { pause(); setIndex(index - 1); setFlipped(false) }}><ArrowLeft size={17} /></button><span className="dock-count">{index + 1} / {words.length}</span><button className="button button-primary nav-button" aria-label="Sau" disabled={index >= words.length - 1} onClick={() => { pause(); setIndex(index + 1); setFlipped(false) }}><ArrowRight size={17} /></button><span className="dock-divider" /><button className={`button button-auto ${running ? 'active' : ''}`} aria-pressed={running} onClick={() => { if (running) pause(); else { setFlipped(false); setRunning(true) } }}>{running ? <Pause size={16} /> : <Play size={16} />}{running ? 'Dừng' : 'Tự động'}</button></div></div>
               </section> : <section className="library-view"><div className="library-heading"><div><p className="eyebrow">VOTRE COLLECTION</p><h1>Les mots, <span>en clair.</span></h1></div><button className="icon-button" aria-label="Xuất CSV" title="Xuất CSV" onClick={exportCSV}><Download size={18} /></button></div><div className="library-tools"><div className="segmented"><button className={!grouped ? 'selected' : ''} onClick={() => { setGrouped(false); setCategory('') }}><List size={15} /> Danh sách</button><button className={grouped ? 'selected' : ''} onClick={() => { setGrouped(true); setCategory('') }}><Folder size={15} /> Category</button></div><span className="library-count">{words.length} từ</span></div>
                 {grouped && <div className="category-filter">{[['', 'Tất cả'], ...categories.map((name) => [name, name]), ['__none', 'Chưa phân loại']].map(([value, name]) => <button className={`category-chip ${category === value ? 'selected' : ''}`} key={value} onClick={() => setCategory(value)}>{name}</button>)}</div>}

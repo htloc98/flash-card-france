@@ -67,24 +67,46 @@ test('library reads are bounded and paginate without dropping or duplicating wor
   const { repository, execute, sqlite } = fixture()
   try {
     const owner = await repository.ensureUser({ sub: 'google-pages', email: 'pages@example.com', name: 'Pages' })
-    const entries = Array.from({ length: 205 }, (_, index) => ({ ...vocabulary, word: `word-${index}`, meaning: 'x'.repeat(10000), example: 'y'.repeat(10000) }))
+    const entries = Array.from({ length: 205 }, (_, index) => ({ ...vocabulary, word: `word-${index}` }))
     await execute(seedStatements(owner.id, entries))
     const first = await repository.load(owner.id)
-    assert.equal(first.words.length, 25)
+    assert.equal(first.words.length, 100)
     assert.ok(first.nextCursor)
     const second = await repository.load(owner.id, first.nextCursor)
-    assert.equal(second.words.length, 25)
+    assert.equal(second.words.length, 100)
     const allWords = [...first.words, ...second.words]
     let cursor = second.nextCursor
     while (cursor !== null) {
       const page = await repository.load(owner.id, cursor)
-      assert.ok(page.words.length <= 25)
+      assert.ok(page.words.length <= 100)
       allWords.push(...page.words)
       cursor = page.nextCursor
     }
     assert.equal(new Set(allWords.map((word) => word.id)).size, 205)
     assert.deepEqual(second.words[0].categories, ['Leçon 1'])
     await assert.rejects(repository.load(owner.id, -1), /cursor/i)
+  } finally { sqlite.close() }
+})
+
+test('large vocabulary fields produce smaller pages without losing data', async () => {
+  const { repository, execute, sqlite } = fixture()
+  try {
+    const owner = await repository.ensureUser({ sub: 'google-large', email: 'large@example.com' })
+    const entries = Array.from({ length: 30 }, (_, index) => ({
+      ...vocabulary, word: `word-${index}`, meaning: '\u0001'.repeat(10000), example: 'é'.repeat(10000),
+    }))
+    await execute(seedStatements(owner.id, entries))
+    let cursor = 0
+    const words = []
+    do {
+      const page = await repository.load(owner.id, cursor)
+      assert.ok(page.words.length > 0 && page.words.length < 25)
+      assert.ok(Buffer.byteLength(JSON.stringify(page)) < 300000)
+      words.push(...page.words)
+      cursor = page.nextCursor
+    } while (cursor !== null)
+    assert.deepEqual(words.map((word) => word.word), entries.map((entry) => entry.word))
+    assert.deepEqual(words[0].categories, ['Leçon 1'])
   } finally { sqlite.close() }
 })
 

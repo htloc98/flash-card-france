@@ -11,6 +11,23 @@ const fields = ['word', 'pronunciation', 'part_of_speech', 'meaning', 'example',
 const limits = { word: 500, pronunciation: 1000, part_of_speech: 500, meaning: 10000, example: 10000, read_text: 500, language: 35 }
 const statement = (sql, params = []) => ({ sql, params })
 
+const vocabularyPage = `WITH candidates AS (
+  SELECT rowid AS page_cursor, * FROM vocabularies
+  WHERE owner_id = ? AND rowid > ? ORDER BY rowid LIMIT 101
+), sized AS (
+  SELECT *, SUM(512 + 6 * (
+    length(CAST(id AS BLOB)) + length(CAST(owner_id AS BLOB)) +
+    length(CAST(word AS BLOB)) + length(CAST(pronunciation AS BLOB)) +
+    length(CAST(part_of_speech AS BLOB)) + length(CAST(meaning AS BLOB)) +
+    length(CAST(example AS BLOB)) + length(CAST(read_text AS BLOB)) +
+    length(CAST(language AS BLOB)) + length(CAST(created_at AS BLOB)) +
+    length(CAST(updated_at AS BLOB))
+  )) OVER (ORDER BY page_cursor) AS page_bytes FROM candidates
+), page AS (
+  SELECT * FROM sized WHERE page_bytes <= 200000 OR page_cursor = (SELECT MIN(page_cursor) FROM candidates)
+  ORDER BY page_cursor LIMIT 100
+)`
+
 export function validateWord(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'Invalid vocabulary')
   const entry = {}
@@ -61,12 +78,14 @@ export function createRepository(execute) {
     async load(ownerId, after = 0) {
       if (!Number.isSafeInteger(after) || after < 0) throw new HttpError(400, 'Invalid cursor')
       const [words, links, settings] = await execute([
-        statement('SELECT rowid AS page_cursor, * FROM vocabularies WHERE owner_id = ? AND rowid > ? ORDER BY rowid LIMIT 25', [ownerId, after]),
-        statement(`SELECT links.vocabulary_id, categories.name FROM vocabulary_categories links
+        statement(`${vocabularyPage}
+          SELECT *, EXISTS(SELECT 1 FROM candidates WHERE page_cursor > (SELECT MAX(page_cursor) FROM page)) AS has_more
+          FROM page ORDER BY page_cursor`, [ownerId, after]),
+        statement(`${vocabularyPage}
+          SELECT links.vocabulary_id, categories.name FROM vocabulary_categories links
           JOIN categories ON categories.id = links.category_id AND categories.owner_id = links.owner_id
-          WHERE links.owner_id = ? AND links.vocabulary_id IN
-          (SELECT id FROM vocabularies WHERE owner_id = ? AND rowid > ? ORDER BY rowid LIMIT 25)
-          ORDER BY categories.name`, [ownerId, ownerId, after]),
+          WHERE links.owner_id = ? AND links.vocabulary_id IN (SELECT id FROM page)
+          ORDER BY categories.name`, [ownerId, after, ownerId]),
         statement('SELECT * FROM user_settings WHERE owner_id = ?', [ownerId]),
       ])
       const categories = new Map()
@@ -76,8 +95,8 @@ export function createRepository(execute) {
       }
       const saved = settings.results[0]
       return {
-        words: words.results.map(({ owner_id, page_cursor, ...word }) => ({ ...word, categories: categories.get(word.id) ?? [] })),
-        nextCursor: words.results.length === 25 ? words.results.at(-1).page_cursor : null,
+        words: words.results.map(({ owner_id, page_cursor, page_bytes, has_more, ...word }) => ({ ...word, categories: categories.get(word.id) ?? [] })),
+        nextCursor: words.results.at(-1)?.has_more ? words.results.at(-1).page_cursor : null,
         settings: saved ? { frontDelay: saved.front_delay, backDelay: saved.back_delay, autoSpeak: Boolean(saved.auto_speak) } : { frontDelay: 4, backDelay: 4, autoSpeak: false },
       }
     },
