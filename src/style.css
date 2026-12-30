@@ -77,8 +77,11 @@ h1, h2, p { margin-top: 0; }
 .study-dock { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; padding: 15px 20px max(16px, env(safe-area-inset-bottom)); background: rgba(247,246,242,.94); border-top: 1px solid var(--line); backdrop-filter: blur(12px); }
 .dock-inner { display: flex; align-items: center; justify-content: center; gap: 13px; width: min(940px, 100%); margin: 0 auto; }
 .nav-button { min-width: 105px; }.dock-count { min-width: 46px; text-align: center; color: #70776e; font-size: 11px; }
+.dock-count { display: flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; }
+.dock-count input { width: auto; min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); text-align: center; font-size: 16px; }
+.dock-error { margin: 0 0 8px; color: #9c302a; text-align: center; font-size: 12px; }
 .dock-divider { height: 26px; border-left: 1px solid var(--line); margin: 0 8px; }
-.button-auto { border-color: #c9d4b8; color: var(--green); background: #eff3e8; }.button-auto.active { background: var(--green); color: white; }
+.button-auto { border-color: #c9d4b8; color: var(--green); background: #eff3e8; white-space: nowrap; }.button-auto.active { background: var(--green); color: white; }
 .site-footer { display: flex; justify-content: space-between; padding: 14px clamp(20px, 6.4vw, 104px); color: #a1a49b; font-size: 10px; }
 .site-footer i { padding-left: 5px; font-family: var(--serif); }
 .empty-state { width: min(520px, calc(100% - 36px)); margin: 12vh auto 15vh; text-align: center; }
@@ -175,7 +178,7 @@ h1, h2, p { margin-top: 0; }
   .card-topline { top: 20px; left: 18px; right: 18px; }
   .card-word { font-size: clamp(34px, 10vw, 58px); }
   .study-dock { padding: 11px 12px max(12px, env(safe-area-inset-bottom)); }
-  .dock-inner { gap: 7px; }.nav-button { min-width: 76px; padding: 10px; }.nav-button span { font-size: 11px; }.button-auto { padding: 10px; font-size: 10px; }.dock-divider { margin: 0 2px; }
+  .dock-inner { gap: 5px; }.nav-button { min-width: 48px; padding: 10px; }.nav-button span { font-size: 11px; }.button-auto { padding: 8px; font-size: 10px; }.dock-divider { margin: 0 2px; }
   .site-footer { padding: 12px 16px; font-size: 9px; }
   .library-view { width: calc(100% - 32px); padding-top: 35px; }.library-heading { margin-bottom: 22px; }.library-heading .button { padding: 10px; }
   .word-row { grid-template-columns: minmax(110px, 1fr) minmax(72px, .7fr) 24px; gap: 8px; padding: 10px 4px; }

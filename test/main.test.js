@@ -22,8 +22,8 @@ afterEach(() => {
 
 const original = { id: 'word-1', word: 'Bonjour', pronunciation: '/bɔ̃.ʒuʁ/', part_of_speech: 'Thán từ', meaning: 'xin chào', example: 'Bonjour !', read_text: '', language: 'fr-FR', categories: ['Greeting'] }
 
-function fixture({ failLoad = false, failSave = false, paginated = false, nextPage } = {}) {
-  const words = [structuredClone(original)]
+function fixture({ failLoad = false, failSave = false, paginated = false, nextPage, initialWords = [original] } = {}) {
+  const words = structuredClone(initialWords)
   const calls = []
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, ...options })
@@ -113,6 +113,88 @@ test('a later page failure reports the error and permits a complete retry', asyn
   await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Nhập tệp' }).disabled, false))
   fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
   assert.ok(screen.getByText('Salut'))
+})
+
+test('jumps to a card by its one-based number and pauses automatic review', async () => {
+  fixture({ paginated: true })
+  await screen.findByText('Bonjour')
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Từ vựng' }).disabled, false))
+  fireEvent.click(screen.getByRole('button', { name: 'Tự động' }))
+  const input = screen.getByLabelText('Số thứ tự từ vựng')
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: '2' } })
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+  assert.ok(screen.getByText('Salut'))
+  assert.equal(input.value, '2')
+  assert.equal(screen.getByRole('button', { name: 'Tự động' }).getAttribute('aria-pressed'), 'false')
+})
+
+test('rejects invalid card numbers and keeps the current card', async () => {
+  fixture({ paginated: true })
+  await screen.findByText('Bonjour')
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Từ vựng' }).disabled, false))
+  const input = screen.getByLabelText('Số thứ tự từ vựng')
+  for (const value of ['', '0', '3', '1.5', '-1']) {
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value } })
+    act(() => input.blur())
+    assert.ok(screen.getByText('Bonjour'))
+    assert.equal(input.value, '1')
+    assert.match(screen.getByRole('alert').textContent, /từ 1 đến 2/i)
+  }
+})
+
+test('wraps manual navigation between the first and last cards', async () => {
+  fixture({ paginated: true })
+  await screen.findByText('Bonjour')
+  await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Từ vựng' }).disabled, false))
+  fireEvent.click(screen.getByRole('button', { name: 'Trước' }))
+  assert.ok(screen.getByText('Salut'))
+  assert.equal(screen.getByLabelText('Số thứ tự từ vựng').value, '2')
+  fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
+  assert.ok(screen.getByText('Bonjour'))
+  assert.equal(screen.getByLabelText('Số thứ tự từ vựng').value, '1')
+})
+
+test('jumps to and wraps at card 2742', async () => {
+  const words = Array.from({ length: 2742 }, (_, index) => ({ ...original, id: `word-${index + 1}`, word: `word-${index + 1}` }))
+  fixture({ initialWords: words })
+  await screen.findByText('word-1')
+  const input = screen.getByLabelText('Số thứ tự từ vựng')
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: '2742' } })
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+  assert.ok(screen.getByText('word-2742'))
+  fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
+  assert.ok(screen.getByText('word-1'))
+  fireEvent.click(screen.getByRole('button', { name: 'Trước' }))
+  assert.ok(screen.getByText('word-2742'))
+})
+
+test('does not wrap into an incomplete set while the remaining cards load', async () => {
+  let resolvePage
+  const pendingPage = new Promise((resolve) => { resolvePage = resolve })
+  fixture({ paginated: true, nextPage: () => pendingPage, initialWords: [original, { ...original, id: 'word-2', word: 'Salut' }] })
+  try {
+    await screen.findByText('Bonjour')
+    assert.equal(screen.getByRole('button', { name: 'Trước' }).disabled, true)
+    fireEvent.click(screen.getByRole('button', { name: 'Sau' }))
+    assert.ok(screen.getByText('Salut'))
+    assert.equal(screen.getByRole('button', { name: 'Sau' }).disabled, true)
+    const input = screen.getByLabelText('Số thứ tự từ vựng')
+    act(() => input.focus())
+    fireEvent.change(input, { target: { value: '3' } })
+    act(() => input.blur())
+    assert.match(screen.getByRole('alert').textContent, /số từ đã tải/i)
+    await act(async () => resolvePage(Response.json({ words: [{ ...original, id: 'word-3', word: 'Merci' }], nextCursor: null })))
+    await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Trước' }).disabled, false))
+    fireEvent.click(screen.getByRole('button', { name: 'Trước' }))
+    assert.ok(screen.getByText('Bonjour'))
+    fireEvent.click(screen.getByRole('button', { name: 'Trước' }))
+    assert.ok(screen.getByText('Merci'))
+  } finally {
+    resolvePage(Response.json({ words: [], nextCursor: null }))
+  }
 })
 
 test('auto review flips on schedule, stops at the last card, and pauses for manual actions', async (context) => {

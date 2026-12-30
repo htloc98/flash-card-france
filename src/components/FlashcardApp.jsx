@@ -83,6 +83,8 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
   const [grouped, setGrouped] = useState(false)
   const [category, setCategory] = useState('')
   const [index, setIndex] = useState(0)
+  const [jumpInput, setJumpInput] = useState(null)
+  const [jumpError, setJumpError] = useState('')
   const [flipped, setFlipped] = useState(false)
   const [running, setRunning] = useState(false)
   const [modal, setModal] = useState(null)
@@ -200,6 +202,23 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
   }, [running])
 
   function pause() { setRunning(false); window.speechSynthesis?.cancel() }
+  function goToCard(nextIndex) {
+    pause()
+    setIndex(nextIndex)
+    setFlipped(false)
+    setJumpInput(null)
+    setJumpError('')
+  }
+  function jumpToCard() {
+    const value = jumpInput ?? String(index + 1)
+    const position = Number(value)
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(position) || position < 1 || position > words.length) {
+      setJumpInput(null)
+      setJumpError(`Vui lòng nhập số từ 1 đến ${words.length}${loading ? ' (số từ đã tải)' : ''}.`)
+      return
+    }
+    goToCard(position - 1)
+  }
   function open(value) { pause(); setModal(value); setNotice('') }
   async function save(entry, update = false) {
     const saved = await request(update ? `/words/${entry.id}` : '/words', update ? 'PUT' : 'POST', entry)
@@ -233,7 +252,7 @@ export default function FlashcardApp({ user, ready, authError = '' }) {
                 {loading && <p className="loading-progress" role="status">Đang tải thêm từ vựng... Đã tải {words.length} từ.</p>}
                 <button className={`flash-card ${flipped ? 'is-flipped' : ''}`} aria-label={flipped ? 'Lật về mặt trước' : 'Lật thẻ'} onClick={() => { pause(); setFlipped(!flipped); if (!flipped && settings.autoSpeak) speak(word) }}>{flipped ? <span className="card-back"><WordFields word={word} /></span> : <span className="card-word">{word.word}</span>}</button>
                 {flipped && <div className="study-aux"><button className="text-button" onClick={() => speak(word)}><Volume2 size={16} /> Nghe phát âm</button><button className="text-button" disabled={loading} onClick={() => open(word.id)}>Xem chi tiết</button></div>}
-                <div className="study-dock"><div className="dock-inner"><button className="button button-secondary nav-button" aria-label="Trước" disabled={!index} onClick={() => { pause(); setIndex(index - 1); setFlipped(false) }}><ArrowLeft size={17} /></button><span className="dock-count">{index + 1} / {words.length}</span><button className="button button-primary nav-button" aria-label="Sau" disabled={index >= words.length - 1} onClick={() => { pause(); setIndex(index + 1); setFlipped(false) }}><ArrowRight size={17} /></button><span className="dock-divider" /><button className={`button button-auto ${running ? 'active' : ''}`} aria-pressed={running} onClick={() => { if (running) pause(); else { setFlipped(false); setRunning(true) } }}>{running ? <Pause size={16} /> : <Play size={16} />}{running ? 'Dừng' : 'Tự động'}</button></div></div>
+                <div className="study-dock">{jumpError && <p id="jump-error" className="dock-error" role="alert">{jumpError}</p>}<div className="dock-inner"><button className="button button-secondary nav-button" aria-label="Trước" disabled={words.length <= 1 || (loading && index === 0)} onClick={() => goToCard(index === 0 ? words.length - 1 : index - 1)}><ArrowLeft size={17} /></button><span className="dock-count"><input aria-label="Số thứ tự từ vựng" aria-invalid={Boolean(jumpError)} aria-describedby={jumpError ? 'jump-error' : undefined} type="text" inputMode="numeric" enterKeyHint="go" style={{ width: `${Math.max(2, String(words.length).length) + 1}ch` }} value={jumpInput ?? String(index + 1)} onFocus={(event) => { pause(); setJumpInput(String(index + 1)); event.currentTarget.select() }} onChange={(event) => { setJumpInput(event.target.value); setJumpError('') }} onBlur={jumpToCard} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} /> / {words.length}</span><button className="button button-primary nav-button" aria-label="Sau" disabled={words.length <= 1 || (loading && index >= words.length - 1)} onClick={() => goToCard(index >= words.length - 1 ? 0 : index + 1)}><ArrowRight size={17} /></button><span className="dock-divider" /><button className={`button button-auto ${running ? 'active' : ''}`} aria-pressed={running} onClick={() => { if (running) pause(); else { setFlipped(false); setRunning(true) } }}>{running ? <Pause size={16} /> : <Play size={16} />}{running ? 'Dừng' : 'Tự động'}</button></div></div>
               </section> : <section className="library-view"><div className="library-heading"><div><p className="eyebrow">VOTRE COLLECTION</p><h1>Les mots, <span>en clair.</span></h1></div><button className="icon-button" aria-label="Xuất CSV" title="Xuất CSV" onClick={exportCSV}><Download size={18} /></button></div><div className="library-tools"><div className="segmented"><button className={!grouped ? 'selected' : ''} onClick={() => { setGrouped(false); setCategory('') }}><List size={15} /> Danh sách</button><button className={grouped ? 'selected' : ''} onClick={() => { setGrouped(true); setCategory('') }}><Folder size={15} /> Category</button></div><span className="library-count">{words.length} từ</span></div>
                 {grouped && <div className="category-filter">{[['', 'Tất cả'], ...categories.map((name) => [name, name]), ['__none', 'Chưa phân loại']].map(([value, name]) => <button className={`category-chip ${category === value ? 'selected' : ''}`} key={value} onClick={() => setCategory(value)}>{name}</button>)}</div>}
                 {grouped && !category ? [...categories, ...(words.some((item) => !item.categories.length) ? ['__none'] : [])].map((name) => <section key={name} className="category-group"><h2 className="category-heading">{name === '__none' ? 'Chưa phân loại' : name}</h2><div className="word-list">{words.filter((item) => name === '__none' ? !item.categories.length : item.categories.includes(name)).map(row)}</div></section>) : <div className="word-list">{filtered.map(row)}</div>}
